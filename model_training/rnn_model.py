@@ -1,6 +1,8 @@
 import torch
 from torch import nn
 import torch.nn.functional as F
+from torch.nn import BatchNorm1d
+
 
 def temporal_patches(x, patch_size, patch_stride):
     """Flatten time-by-feature patches, including on older MPS backends."""
@@ -128,7 +130,7 @@ class GRUDecoder(nn.Module):
         # Learnable initial hidden states
         self.h0 = nn.Parameter(nn.init.xavier_uniform_(torch.zeros(1, 1, self.n_units)))
 
-    def forward(self, x, day_idx, states = None, return_state = False):
+    def forward(self, x, day_idx, states = None, return_state = False, input_lengths=None):
         '''
         x        (tensor)  - batch of examples (trials) of shape: (batch_size, time_series_length, neural_dim)
         day_idx  (tensor)  - tensor which is a list of day indexs corresponding to the day of each example in the batch x. 
@@ -221,7 +223,7 @@ class CompactTemporalBlock(nn.Module):
 
         expanded_channels = channels * expansion_factor
 
-        self.norm1 = ChannelLayerNorm(channels)
+        self.norm1 = BatchNorm1d(channels)
         self.depthwise = CausalConv1d(
             in_channels=channels,
             out_channels=channels,
@@ -237,10 +239,28 @@ class CompactTemporalBlock(nn.Module):
         self.dropout = nn.Dropout(dropout)
         self.norm2 = ChannelLayerNorm(channels)
 
-    def forward(self, x):
+    def forward(self, x, patch_indices=None):
         residual = x
 
-        x = self.norm1(x)
+        if patch_indices is None:
+            x = self.norm1(x)
+        else:
+            # Compact valid patches so native BatchNorm handles affine parameters,
+            # autocast and running statistics exactly as for an unpadded batch.
+            batch, channels, patches = x.shape
+            flat = x.transpose(1, 2).reshape(-1, channels)
+            valid_indices, restore_indices = patch_indices
+            valid = flat.index_select(0, valid_indices)
+            if valid.shape[0] > 1:
+                valid = self.norm1(valid)
+            else:
+                # A singleton has no sample variance. Use the evaluation statistics.
+                valid = F.batch_norm(valid, self.norm1.running_mean, self.norm1.running_var,
+                                     self.norm1.weight, self.norm1.bias, training=False)
+            # Row zero supplies padding. Gather back into sequence order on MPS.
+            lookup = torch.cat((valid.new_zeros(1, channels), valid), dim=0)
+            flat = lookup.index_select(0, restore_indices)
+            x = flat.reshape(batch, patches, channels).transpose(1, 2)
         x = self.depthwise(x)
         x = self.activation(x)
         x = self.pointwise_in(x)
@@ -450,15 +470,25 @@ class TCNDecoder(nn.Module):
         else:
             x = x.permute(0, 2, 1)
 
+        lengths = (self.compute_output_lengths(input_lengths).to(x.device)
+                   if input_lengths is not None else None)
+        patch_indices = None
+        if self.training and lengths is not None:
+            patch_numbers = torch.arange(x.size(2), device=x.device)
+            valid_mask = patch_numbers.unsqueeze(0) < lengths.unsqueeze(1)
+            valid_mask = valid_mask.flatten()
+            valid_indices = valid_mask.nonzero(as_tuple=True)[0]
+            # Valid slots index rows 1..N of the lookup, padded slots index row 0.
+            restore_indices = valid_mask.cumsum(0, dtype=torch.int32).masked_fill(~valid_mask, 0)
+            patch_indices = valid_indices, restore_indices.long()
+
         for block in self.residual_blocks:
-            x = block(x)
+            x = block(x, patch_indices)
 
         # Convert back to [batch, time, channels] for the classifier head.
         x = x.permute(0, 2, 1)
         final_memory = None
         if self.memory is not None:
-            lengths = (self.compute_output_lengths(input_lengths)
-                       if input_lengths is not None else None)
             x, final_memory = self.memory(x, initial_state=states, lengths=lengths)
         x = self.out_norm(x)
         logits = self.out(x)
