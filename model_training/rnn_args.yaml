@@ -2,22 +2,22 @@ model:
   model_type: tcn # decoder architecture to use: "gru" or "tcn"
   n_input_features: 512 # number of input features in the neural data. (2 features per electrode, 256 electrodes)
   gru:
-    n_units: 128 # hidden units per GRU layer
-    frame_embed_dim: 128 # shared frame encoder followed by patch projection to n_units; null for baseline
-    n_layers: 2 # number of recurrent layers
+    n_units: 768 # hidden units per GRU layer
+    frame_embed_dim: null # shared frame encoder followed by patch projection to n_units; null for baseline
+    n_layers: 5 # number of recurrent layers
     dropout: 0.4 # dropout between GRU layers
     trainable: true # whether recurrent layers are trainable
     patch_size: 14 # number of input timesteps per patch
     patch_stride: 4 # input timesteps between patches
 
   tcn:
-    hidden_dim: 128 # latent width after patch embedding
-    frame_embed_dim: 128 # shared per-frame encoder width; null disables it for baseline checkpoints
-    num_blocks: 6 # number of dilated temporal blocks
-    kernel_size: 3 # temporal convolution kernel size
-    dropout: 0.10 # dropout inside residual blocks
-    expansion_factor: 2 # channel expansion inside each block
-    use_glu: true # gated pointwise expansion; false restores GELU baseline blocks
+    hidden_dim: 384 # latent width after patch embedding
+    frame_embed_dim: null # shared per-frame encoder width; null disables it for baseline checkpoints
+    num_blocks: 8 # number of dilated temporal blocks
+    kernel_size: 7 # temporal convolution kernel size
+    dropout: 0.15560984873998804 # dropout inside residual blocks
+    expansion_factor: 4 # channel expansion inside each block
+    use_glu: false # gated pointwise expansion; false restores GELU baseline blocks
     residual_fusion: false # fuse frame and patch embeddings; requires frame_embed_dim
     use_gilr: false # add a residual recurrent memory layer after temporal blocks
     trainable: true # whether residual blocks are trainable
@@ -29,17 +29,17 @@ model:
     input_layer_sizes:
     - 512 # size of the input layer (number of input features)
     input_trainable: true # whether the input layer is trainable
-    input_layer_dropout: 0.2 # dropout rate for the input layer
+    input_layer_dropout: 0.3057025592818242 # dropout rate for the input layer
 
-device: auto # auto prefers CUDA, then Apple MPS, then CPU; use mps to require Apple GPU
+device: cuda # auto prefers CUDA, then Apple MPS, then CPU; use mps to require Apple GPU
 gpu_number: '1' # GPU number to use for training, formatted as a string (e.g., '0', '1', etc.)
 mode: train
 use_amp: true # whether to use automatic mixed precision (AMP) for training
 
-output_dir: trained_models/tcn_baseline # directory to save the trained model and logs
-checkpoint_dir: trained_models/tcn_baseline/checkpoint # directory to save checkpoints during training
+output_dir: trained_models/tcn_trial19_repeat # directory to save the trained model and logs
+checkpoint_dir: trained_models/tcn_trial19_repeat/checkpoint # directory to save checkpoints during training
 init_from_checkpoint: false # whether to initialize the model from a checkpoint
-init_checkpoint_path: None # path to the checkpoint to initialize the model from, if any
+init_checkpoint_path: null # path to the checkpoint to initialize the model from, if any
 save_best_checkpoint: true # whether to save the best checkpoint based on validation metrics
 save_all_val_steps: false # whether to save checkpoints at all validation steps
 save_final_model: false # whether to save the final model after training
@@ -47,21 +47,21 @@ save_val_metrics: true # whether to save validation metrics during training
 early_stopping: false # whether to use early stopping based on validation metrics
 early_stopping_val_steps: 20 # number of validation steps to wait before stopping training if no improvement is seen
 
-num_training_batches: 10000 # number of training batches to run
+num_training_batches: 16000 # number of training batches to run
 lr_scheduler_type: cosine # type of learning rate scheduler to use
-lr_max: 0.005 # maximum learning rate for the main model
+lr_max: 0.07068561995215371 # maximum learning rate for the main model
 lr_min: 0.0001 # minimum learning rate for the main model
-lr_decay_steps: 2000 # number of steps for the learning rate decay
-lr_warmup_steps: 50 # number of warmup steps for the learning rate scheduler
-lr_max_day: 0.005 # maximum learning rate for the day specific input layers
+lr_decay_steps: 6000 # number of steps for the learning rate decay
+lr_warmup_steps: 78 # number of warmup steps for the learning rate scheduler
+lr_max_day: 0.07068561995215371 # maximum learning rate for the day specific input layers
 lr_min_day: 0.0001 # minimum learning rate for the day specific input layers
-lr_decay_steps_day: 2000 # number of steps for the learning rate decay for the day specific input layers
-lr_warmup_steps_day: 50 # number of warmup steps for the learning rate scheduler for the day specific input layers
+lr_decay_steps_day: 6000 # number of steps for the learning rate decay for the day specific input layers
+lr_warmup_steps_day: 78 # number of warmup steps for the learning rate scheduler for the day specific input layers
 
 beta0: 0.9 # beta0 parameter for the Adam optimizer
 beta1: 0.999 # beta1 parameter for the Adam optimizer
 epsilon: 0.1 # epsilon parameter for the Adam optimizer
-weight_decay: 0.001 # weight decay for the main model
+weight_decay: 0.00255470537728222 # weight decay for the main model
 weight_decay_day: 0 # weight decay for the day specific input layers
 seed: 10 # random seed for reproducibility
 grad_norm_clip_value: 10 # gradient norm clipping value
@@ -91,7 +91,7 @@ dataset:
     smooth_kernel_std: 2 # standard deviation of the smoothing kernel applied to the data
 
   neural_dim: 512 # dimensionality of the neural data
-  batch_size: 16 # batch size for training
+  batch_size: 32 # batch size for training
   n_classes: 41 # number of classes (phonemes) in the dataset
   max_seq_elements: 500 # maximum number of sequence elements (phonemes) for any trial
   days_per_batch: 4 # number of randomly-selected days to include in each batch
