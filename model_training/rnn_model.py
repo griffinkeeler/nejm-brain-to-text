@@ -218,12 +218,14 @@ class CausalConv1d(nn.Module):
 class CompactTemporalBlock(nn.Module):
     """Compact causal TCN block with depthwise temporal mixing."""
     def __init__(self, channels, kernel_size=3, dilation=1, dropout=0.0, expansion_factor=2,
-                 use_glu=False):
+                 use_glu=False, norm1_type="batch"):
         super().__init__()
 
         expanded_channels = channels * expansion_factor
 
-        self.norm1 = BatchNorm1d(channels)
+        if norm1_type not in ("batch", "layer"):
+            raise ValueError("norm1_type must be 'batch' or 'layer'")
+        self.norm1 = BatchNorm1d(channels) if norm1_type == "batch" else ChannelLayerNorm(channels)
         self.depthwise = CausalConv1d(
             in_channels=channels,
             out_channels=channels,
@@ -336,6 +338,7 @@ class TCNDecoder(nn.Module):
                  use_glu=False,
                  residual_fusion=False,
                  use_gilr=False,
+                 norm1_type="batch",
                  ):
         """
         Args:
@@ -361,6 +364,7 @@ class TCNDecoder(nn.Module):
         if residual_fusion and frame_embed_dim is None:
             raise ValueError('residual_fusion requires frame_embed_dim')
         self.residual_fusion = residual_fusion
+        self.norm1_type = norm1_type
         self.use_gilr = use_gilr
         if frame_embed_dim is not None and (
                 isinstance(frame_embed_dim, bool) or
@@ -428,6 +432,7 @@ class TCNDecoder(nn.Module):
                     dropout=tcn_dropout,
                     expansion_factor=expansion_factor,
                     use_glu=use_glu,
+                    norm1_type=norm1_type,
                 )
             )
 
@@ -473,7 +478,7 @@ class TCNDecoder(nn.Module):
         lengths = (self.compute_output_lengths(input_lengths).to(x.device)
                    if input_lengths is not None else None)
         patch_indices = None
-        if self.training and lengths is not None:
+        if self.norm1_type == "batch" and self.training and lengths is not None:
             patch_numbers = torch.arange(x.size(2), device=x.device)
             valid_mask = patch_numbers.unsqueeze(0) < lengths.unsqueeze(1)
             valid_mask = valid_mask.flatten()

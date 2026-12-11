@@ -26,6 +26,7 @@ def resolve_model_config(model):
             'trainable': 'rnn_trainable', 'patch_size': 'tcn_patch_size',
             'patch_stride': 'tcn_patch_stride',
             'frame_embed_dim': 'tcn_frame_embed_dim',
+            'norm1_type': 'tcn_norm1_type',
             'use_glu': 'tcn_use_glu',
             'residual_fusion': 'tcn_residual_fusion',
             'use_gilr': 'tcn_use_gilr',
@@ -36,3 +37,11 @@ def resolve_model_config(model):
         if key in group:
             resolved[legacy_key] = group[key]
     return resolved
+
+def resolve_tcn_norm1(config, state=None):
+    """Identify pre-option checkpoints from the parameter names of the first block."""
+    if 'tcn_norm1_type' in config:
+        return config['tcn_norm1_type']
+    if state is not None and any(k.endswith('residual_blocks.0.norm1.norm.weight') for k in state):
+        return 'layer'
+    return 'batch'

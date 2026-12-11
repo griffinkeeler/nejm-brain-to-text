@@ -20,7 +20,10 @@ class GLUTests(unittest.TestCase):
                 self.assertEqual(y.shape, x.shape)
                 altered = x.detach().clone()
                 altered[:, :, 10:] += 10
-                torch.testing.assert_close(block(altered)[:, :, :10], y[:, :, :10])
+                # Training BatchNorm pools valid time steps. Inference uses fixed statistics.
+                block.eval()
+                with torch.no_grad():
+                    torch.testing.assert_close(block(altered)[:, :, :10], block(x)[:, :, :10])
                 y[:, 0].square().mean().backward()
                 grad = block.pointwise_in.weight.grad
                 for half in grad.chunk(2, dim=0):

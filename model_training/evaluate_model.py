@@ -13,7 +13,7 @@ from word_tokenizer import WordTokenizer, words
 from data_augmentations import gauss_smooth
 
 from rnn_model import GRUDecoder, TCNDecoder
-from model_config import resolve_model_config
+from model_config import resolve_model_config, resolve_tcn_norm1
 from device_utils import select_device
 from evaluate_model_helpers import *
 
@@ -55,6 +55,14 @@ print(f'Using {device} for model inference.')
 model_config = resolve_model_config(model_args['model'])
 model_type = model_config['model_type']
 
+# load model weights
+checkpoint = torch.load(os.path.join(model_path, 'checkpoint/best_checkpoint'), weights_only=False, map_location='cpu')
+# rename keys to not start with "module." (happens if model was saved with DataParallel)
+checkpoint['model_state_dict'] = {
+    key.removeprefix('module.').removeprefix('_orig_mod.'): value
+    for key, value in checkpoint['model_state_dict'].items()
+}
+
 # define model
 if model_type == 'gru':
     model = GRUDecoder(
@@ -85,18 +93,12 @@ elif model_type == 'tcn':
         frame_embed_dim = model_config.get('tcn_frame_embed_dim', None),
         use_glu = model_config.get('tcn_use_glu', False),
         residual_fusion = model_config.get('tcn_residual_fusion', False),
+        norm1_type = resolve_tcn_norm1(model_config, checkpoint['model_state_dict']),
         use_gilr = model_config.get('tcn_use_gilr', False),
     )
 else:
     raise ValueError(f"Invalid model type: {model_type}")
 
-# load model weights
-checkpoint = torch.load(os.path.join(model_path, 'checkpoint/best_checkpoint'), weights_only=False, map_location='cpu')
-# rename keys to not start with "module." (happens if model was saved with DataParallel)
-checkpoint['model_state_dict'] = {
-    key.removeprefix('module.').removeprefix('_orig_mod.'): value
-    for key, value in checkpoint['model_state_dict'].items()
-}
 model.load_state_dict(checkpoint['model_state_dict'])  
 
 # add model to device

@@ -25,7 +25,7 @@ torch.backends.cudnn.deterministic = True # makes training more reproducible
 torch._dynamo.config.cache_size_limit = 64
 
 from rnn_model import GRUDecoder, TCNDecoder
-from model_config import resolve_model_config
+from model_config import resolve_model_config, resolve_tcn_norm1
 from device_utils import select_device, decoder_ctc_loss, synchronize_device
 
 class BrainToTextDecoder_Trainer:
@@ -140,6 +140,12 @@ class BrainToTextDecoder_Trainer:
         model_config = resolve_model_config(self.args['model'])
         model_type = model_config['model_type']
 
+        checkpoint = None
+        checkpoint_path = (self.args['init_checkpoint_path'] if self.args['init_from_checkpoint']
+                           else self.args.get('backbone_checkpoint_path'))
+        if checkpoint_path:
+            checkpoint = torch.load(checkpoint_path, weights_only=False, map_location='cpu')
+
         # Initialize the model
         if model_type == 'gru':
             self.model = GRUDecoder(
@@ -155,7 +161,10 @@ class BrainToTextDecoder_Trainer:
                 frame_embed_dim = model_config.get('gru_frame_embed_dim', None),
             )
         elif model_type == 'tcn':
+            norm1_type = resolve_tcn_norm1(model_config, checkpoint['model_state_dict'] if checkpoint else None)
+            self.args['model']['tcn_norm1_type'] = norm1_type
             self.model = TCNDecoder(
+                norm1_type = norm1_type,
                 neural_dim = model_config['n_input_features'],
                 n_days = len(self.args['dataset']['sessions']),
                 n_classes = self.args['dataset']['n_classes'],
@@ -300,12 +309,12 @@ class BrainToTextDecoder_Trainer:
             if self.args['init_from_checkpoint']:
                 raise ValueError('Backbone initialization and checkpoint resume are mutually exclusive')
             target_model = getattr(self.model, '_orig_mod', self.model)
-            load_backbone(target_model, torch.load(backbone_path, weights_only=False, map_location='cpu'))
+            load_backbone(target_model, checkpoint)
             self.logger.info(f'Initialized backbone from {backbone_path}; output layer and optimizer are fresh')
 
         # If a checkpoint is provided, then load from checkpoint
         if self.args['init_from_checkpoint']:
-            self.load_model_checkpoint(self.args['init_checkpoint_path'])
+            self.load_model_checkpoint(self.args['init_checkpoint_path'], checkpoint)
 
         # Set rnn and/or input layers to not trainable if specified 
         for name, param in self.model.named_parameters():
@@ -429,11 +438,12 @@ class BrainToTextDecoder_Trainer:
         
         return LambdaLR(optim, lr_lambdas, -1)
         
-    def load_model_checkpoint(self, load_path):
+    def load_model_checkpoint(self, load_path, checkpoint=None):
         ''' 
         Load a training checkpoint
         '''
-        checkpoint = torch.load(load_path, weights_only=False, map_location='cpu') # checkpoint is just a dict
+        if checkpoint is None:
+            checkpoint = torch.load(load_path, weights_only=False, map_location='cpu') # checkpoint is just a dict
 
         if checkpoint.get('target_type', 'phoneme') != self.target_type:
             raise ValueError('Checkpoint target type does not match this run')
@@ -627,7 +637,7 @@ class BrainToTextDecoder_Trainer:
                 adjusted_lens = self.model.compute_output_lengths(n_time_steps)
 
                 # Get phoneme predictions 
-                logits = self.model(features, day_indicies)
+                logits = self.model(features, day_indicies, input_lengths=n_time_steps)
 
                 # Calculate CTC Loss
                 loss = decoder_ctc_loss(
@@ -841,7 +851,7 @@ class BrainToTextDecoder_Trainer:
 
                     adjusted_lens = self.model.compute_output_lengths(n_time_steps)
 
-                    logits = self.model(features, day_indicies)
+                    logits = self.model(features, day_indicies, input_lengths=n_time_steps)
     
                     loss = decoder_ctc_loss(
                         self.ctc_loss, logits, labels, adjusted_lens, phone_seq_lens)

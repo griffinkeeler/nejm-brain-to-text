@@ -10,6 +10,21 @@ spec.loader.exec_module(module)
 
 
 class MergeTests(unittest.TestCase):
+    def test_explicit_checkpoint_alias(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / 'first', Path(tmp) / 'second'
+            first.mkdir()
+            second.mkdir()
+            (first / 'training_log').write_text(
+                '2026-10-26 10:00:00,000: Val batch 400: PER (avg): 0.2\n'
+                '2026-10-26 10:00:01,000: Saved model to checkpoint: /old/checkpoint/best_checkpoint\n')
+            (second / 'training_log').write_text(
+                '2026-10-26 11:00:00,000: Loaded model from checkpoint: /new/checkpoint/best_checkpoint\n')
+            with self.assertRaises(ValueError):
+                module.checkpoint_boundary(first, second)
+            self.assertEqual(module.checkpoint_boundary(first, second, {
+                '/new/checkpoint/best_checkpoint': '/old/checkpoint/best_checkpoint'}), 401)
+
     def test_checkpoint_trimming_and_time_offsets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

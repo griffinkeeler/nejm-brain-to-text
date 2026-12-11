@@ -29,7 +29,7 @@ plotted = 0
 
 labels = {
     "001_gru_baseline_merged": "GRU",
-    "tcn_search_cuda_focused_v1/trial_00019/tensorboard": "TCN",
+    "tcn_trial19_h448_b10": "TCN",
 }
 
 for trial_dir in run_dirs:
@@ -71,17 +71,17 @@ for trial_dir in run_dirs:
 ax.set(
     xlabel="Training step",
     ylabel="Validation phoneme error rate (%)",
-    title="Training runs: validation PER",
 )
+ax.set_title("Training runs: validation PER", pad=60)
 ax.grid(alpha=0.25)
 
 # Hide the very large initial PER to make convergence easier to see.
 ax.set_ylim(0, 50)
-ax.set_xlim(0, 7000)  # Show training steps 0–8,000
+ax.set_xlim(0, 6000)  # Show training steps 0–8,000
 
 if plotted:
-    ax.legend(title="Run", bbox_to_anchor=(1.02, 1),
-              loc="upper left")
+    ax.legend(title="Run", bbox_to_anchor=(0.5, 1.02),
+              loc="lower center", ncol=plotted)
 else:
     plt.close(fig)
     raise RuntimeError(f"No validation curves found in {study_dir}")
